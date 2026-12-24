@@ -27,3 +27,13 @@ ignored for these value checks, while array order and element types matter.
 Use ~0 for a literal tilde and ~1 for a slash in a key. Reports identify the
 path and type of mismatch without printing either captured value. Match the
 same layer in both snapshots before checking if the exporter reorders layers.
+
+### Check a card-only chat response after reopening it
+
+Use the same message in both captures, identified by its ID (or first normalize it to a standalone object). For a response with no prose, require both the exact empty string and the renderable card payload. Compare the card's data, not only the fact that a card element was visible before saving:
+
+~~~sh
+python json_roundtrip_contract.py sent.json reopened.json --preserve /role --preserve /content --preserve /card
+~~~
+
+The card-only fixture models the failure in [Reogent #53](https://github.com/Reodite/reogent/issues/53) with a normalized JSON shape. It checks missing responses, missing/modified cards and empty text becoming null. It does not run Reogent, Mongoose or a database. In an app test, capture the second response from the actual history endpoint or a reload, not from an in-memory copy of the stream.

@@ -52,6 +52,18 @@ class PreservePointerTests(unittest.TestCase):
         self.assertIn("round-trip path missing", self.run_cli({"x": None}, {}, "/x").stdout)
         self.assertEqual(self.run_cli({"x": None}, {"x": None}, "/x").returncode, 0)
 
+    def test_card_only_history_requires_empty_text_and_payload(self):
+        sent = {"id": "fixture-2", "role": "assistant", "content": "",
+                "card": {"type": "key_dates", "dates": ["2027-02-03"]}}
+        paths = ("/id", "/role", "/content", "/card")
+        replayed = {**sent, "card": {"dates": ["2027-02-03"], "type": "key_dates"}}
+        self.assertEqual(self.run_cli(sent, replayed, *paths).returncode, 0)
+        for changed in ({}, {**sent, "content": None},
+                        {k: v for k, v in sent.items() if k != "card"},
+                        {**sent, "card": {"type": "key_dates", "dates": []}}):
+            with self.subTest(changed=changed):
+                self.assertEqual(self.run_cli(sent, changed, *paths).returncode, 1)
+
     def test_invalid_pointer_and_noncanonical_index(self):
         source = {"x": [0]}
         self.assertEqual(self.run_cli(source, source, "/x/~2").returncode, 2)
