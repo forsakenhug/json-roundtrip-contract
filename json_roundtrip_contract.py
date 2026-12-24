@@ -1,6 +1,8 @@
-"""Check selected top-level JSON fields across a round trip."""
+"""Check selected JSON fields across a round trip."""
 import argparse
 import json
+import re
+from decimal import Decimal, DecimalException
 from pathlib import Path
 
 
@@ -19,7 +21,7 @@ def bad_constant(value):
 
 def load(path):
     value = json.loads(Path(path).read_text(encoding="utf-8-sig"),
-                       object_pairs_hook=unique_object, parse_constant=bad_constant)
+                       object_pairs_hook=unique_object, parse_float=Decimal, parse_constant=bad_constant)
     if not isinstance(value, dict):
         raise ValueError(f"{path}: expected a JSON object")
     return value
@@ -31,7 +33,43 @@ def state(obj, field):
     return "null" if obj[field] is None else "value"
 
 
-def compare(before, after, state_fields, ordered_fields):
+MISSING = object()
+
+
+def pointer_parts(pointer):
+    if not pointer.startswith("/") or re.search(r"~(?![01])", pointer):
+        raise ValueError(f"invalid JSON Pointer {pointer!r}: expected /field or /field/0, with ~0 and ~1 escapes")
+    return [segment.replace("~1", "/").replace("~0", "~") for segment in pointer[1:].split("/")]
+
+
+def at_pointer(value, parts):
+    for part in parts:
+        if isinstance(value, dict):
+            value = value.get(part, MISSING)
+        elif isinstance(value, list) and re.fullmatch(r"0|[1-9][0-9]*", part):
+            if len(part) > len(str(len(value))):
+                return MISSING
+            index = int(part)
+            value = value[index] if index < len(value) else MISSING
+        else:
+            return MISSING
+    return value
+
+
+def same_value(left, right):
+    if type(left) in (int, Decimal) and type(right) in (int, Decimal):
+        return left == right
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(same_value(left[k], right[k]) for k in left)
+    if isinstance(left, list):
+        return len(left) == len(right) and all(same_value(a, b) for a, b in zip(left, right))
+    return left == right
+
+
+
+def compare(before, after, state_fields, ordered_fields, preserved_pointers=()):
     problems = []
     for field in state_fields:
         left, right = state(before, field), state(after, field)
@@ -44,6 +82,15 @@ def compare(before, after, state_fields, ordered_fields):
         left, right = list(before[field]), list(after[field])
         if left != right:
             problems.append(f"{field!r} keys: {left!r} -> {right!r}")
+    for pointer in preserved_pointers:
+        parts = pointer_parts(pointer)
+        left, right = at_pointer(before, parts), at_pointer(after, parts)
+        if left is MISSING:
+            problems.append(f"{pointer!r}: baseline path missing")
+        elif right is MISSING:
+            problems.append(f"{pointer!r}: round-trip path missing")
+        elif not same_value(left, right):
+            problems.append(f"{pointer!r}: round-trip value changed")
     return problems
 
 
@@ -53,12 +100,13 @@ def main():
     parser.add_argument("after")
     parser.add_argument("--state", action="append", default=[], metavar="FIELD")
     parser.add_argument("--ordered", action="append", default=[], metavar="FIELD")
+    parser.add_argument("--preserve", action="append", default=[], metavar="JSON_POINTER")
     args = parser.parse_args()
-    if not args.state and not args.ordered:
-        parser.error("select at least one field with --state or --ordered")
+    if not (args.state or args.ordered or args.preserve):
+        parser.error("select at least one field with --state, --ordered or --preserve")
     try:
-        issues = compare(load(args.before), load(args.after), args.state, args.ordered)
-    except (OSError, ValueError) as exc:
+        issues = compare(load(args.before), load(args.after), args.state, args.ordered, args.preserve)
+    except (OSError, ValueError, DecimalException, RecursionError) as exc:
         parser.exit(2, f"invalid input: {exc}\n")
     if issues:
         print(*issues, sep="\n")
