@@ -68,3 +68,21 @@ class PreservePointerTests(unittest.TestCase):
         source = {"x": [0]}
         self.assertEqual(self.run_cli(source, source, "/x/~2").returncode, 2)
         self.assertIn("baseline path missing", self.run_cli(source, source, "/x/00").stdout)
+
+    def test_schedule_time_zone_survives_codec_round_trip(self):
+        schedules = (
+            {"kind": "once", "at": "2027-01-03T09:00:00"},
+            {"kind": "weekly", "days": [1], "time": "09:00"},
+            {"kind": "cron", "expression": "0 9 * * MON"},
+        )
+        wrap = lambda schedule: {"trigger": {"schedule": schedule}}
+        zone_path = "/trigger/schedule/timeZone"
+        for legacy in schedules:
+            with self.subTest(kind=legacy["kind"]):
+                fixed = {**legacy, "timeZone": "America/Sao_Paulo"}
+                self.assertEqual(self.run_cli(wrap(fixed), wrap(fixed), zone_path).returncode, 0)
+                self.assertEqual(self.run_cli(wrap(fixed), wrap(legacy), zone_path).returncode, 1)
+                self.assertEqual(self.run_cli(wrap(legacy), wrap(legacy), "/trigger/schedule").returncode, 0)
+                null_zone = {**legacy, "timeZone": None}
+                self.assertEqual(
+                    self.run_cli(wrap(legacy), wrap(null_zone), "/trigger/schedule").returncode, 1)

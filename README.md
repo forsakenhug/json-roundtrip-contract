@@ -37,3 +37,22 @@ python json_roundtrip_contract.py sent.json reopened.json --preserve /role --pre
 ~~~
 
 The card-only fixture models the failure in [Reogent #53](https://github.com/Reodite/reogent/issues/53) with a normalized JSON shape. It checks missing responses, missing/modified cards and empty text becoming null. It does not run Reogent, Mongoose or a database. In an app test, capture the second response from the actual history endpoint or a reload, not from an in-memory copy of the stream.
+
+### Keep an explicit schedule time zone
+
+Capture the same schedule before and after decode/encode, an edit that leaves
+the zone alone, or duplication. A schedule with an explicit zone must keep it:
+
+~~~sh
+python json_roundtrip_contract.py before.json after.json --preserve /trigger/schedule/timeZone
+~~~
+
+Use separate cases for one-time, weekly and cron schedules. For a legacy
+schedule with no zone, run an unchanged round trip and compare
+`/trigger/schedule` instead. This catches accidental addition of a zone or a
+JSON null without requiring a field that should be absent.
+
+In [Kettu HarmonyOS #403](https://github.com/KettuAI/harmonyos/issues/403),
+the isolated TypeScript schedule codec at `5c8a21d` dropped the zone in all
+three cases. The checker rejected each capture and accepted retained-zone
+controls. This does not run the HarmonyOS editor or test an actual device.
