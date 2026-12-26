@@ -56,3 +56,20 @@ In [Kettu HarmonyOS #403](https://github.com/KettuAI/harmonyos/issues/403),
 the isolated TypeScript schedule codec at `5c8a21d` dropped the zone in all
 three cases. The checker rejected each capture and accepted retained-zone
 controls. This does not run the HarmonyOS editor or test an actual device.
+
+### Compare fields that move between captures
+
+Use `--map BEFORE_POINTER AFTER_POINTER` when the same identifier is located
+at a different path in the output. Select only identifiers that must remain exact;
+leave intentionally translated labels out of this check.
+
+~~~sh
+python json_roundtrip_contract.py response.json rendered.json --map /topicName /rows/0/value --map /resourceId /rows/3/value
+~~~
+
+In [Falcone #2263](https://github.com/gntik-ai/falcone/issues/2263), the isolated
+formatter and Identification-row mapping at `d811c7b` changed case or punctuation
+in four synthetic Kafka identifiers. The existing raw value path kept all four
+unchanged. A separate check confirmed that an explicit empty string renders as
+blank in raw mode, rather than the ordinary missing-value label. The checks
+did not run React, a Kafka cluster or any live console.

@@ -69,7 +69,7 @@ def same_value(left, right):
 
 
 
-def compare(before, after, state_fields, ordered_fields, preserved_pointers=()):
+def compare(before, after, state_fields, ordered_fields, preserved_pointers=(), mapped_pointers=()):
     problems = []
     for field in state_fields:
         left, right = state(before, field), state(after, field)
@@ -82,15 +82,16 @@ def compare(before, after, state_fields, ordered_fields, preserved_pointers=()):
         left, right = list(before[field]), list(after[field])
         if left != right:
             problems.append(f"{field!r} keys: {left!r} -> {right!r}")
-    for pointer in preserved_pointers:
-        parts = pointer_parts(pointer)
-        left, right = at_pointer(before, parts), at_pointer(after, parts)
+    for source, destination in [*((p, p) for p in preserved_pointers), *mapped_pointers]:
+        left = at_pointer(before, pointer_parts(source))
+        right = at_pointer(after, pointer_parts(destination))
+        label = repr(source) if source == destination else f"{source!r} -> {destination!r}"
         if left is MISSING:
-            problems.append(f"{pointer!r}: baseline path missing")
+            problems.append(f"{label}: baseline path missing")
         elif right is MISSING:
-            problems.append(f"{pointer!r}: round-trip path missing")
+            problems.append(f"{label}: round-trip path missing")
         elif not same_value(left, right):
-            problems.append(f"{pointer!r}: round-trip value changed")
+            problems.append(f"{label}: round-trip value changed")
     return problems
 
 
@@ -101,11 +102,12 @@ def main():
     parser.add_argument("--state", action="append", default=[], metavar="FIELD")
     parser.add_argument("--ordered", action="append", default=[], metavar="FIELD")
     parser.add_argument("--preserve", action="append", default=[], metavar="JSON_POINTER")
+    parser.add_argument("--map", action="append", nargs=2, default=[], metavar=("BEFORE_POINTER", "AFTER_POINTER"))
     args = parser.parse_args()
-    if not (args.state or args.ordered or args.preserve):
-        parser.error("select at least one field with --state, --ordered or --preserve")
+    if not (args.state or args.ordered or args.preserve or args.map):
+        parser.error("select at least one field with --state, --ordered, --preserve or --map")
     try:
-        issues = compare(load(args.before), load(args.after), args.state, args.ordered, args.preserve)
+        issues = compare(load(args.before), load(args.after), args.state, args.ordered, args.preserve, args.map)
     except (OSError, ValueError, DecimalException, RecursionError) as exc:
         parser.exit(2, f"invalid input: {exc}\n")
     if issues:
